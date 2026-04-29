@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ArbLite — Crypto Arb Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+<style>
+  :root {
+    --bg:        #0d0f14;
+    --surface:   #161921;
+    --border:    #252a35;
+    --text:      #e2e8f0;
+    --muted:     #64748b;
+    --green:     #22c55e;
+    --red:       #ef4444;
+    --yellow:    #f59e0b;
+    --orange:    #f97316;
+    --blue:      #3b82f6;
+    --purple:    #a855f7;
+    --tier-s:    #ef4444;
+    --tier-a:    #f97316;
+    --tier-b:    #f59e0b;
+    --tier-c:    #64748b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 13px; }
+
+  /* ── Header ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo { font-size: 18px; font-weight: 700; color: var(--blue); letter-spacing: 1px; }
+  .logo span { color: var(--green); }
+  .header-right { display: flex; align-items: center; gap: 20px; }
+  #clock { color: var(--muted); font-size: 12px; }
+  .conn-dot {
+    width: 10px; height: 10px; border-radius: 50%; background: var(--red);
+    display: inline-block; transition: background 0.3s;
+  }
+  .conn-dot.connected { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  #conn-label { font-size: 12px; color: var(--muted); }
+
+  /* ── Stats bar ── */
+  .stats-bar {
+    display: flex; gap: 16px; padding: 10px 20px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .stat-card {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 16px; min-width: 140px;
+  }
+  .stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  .stat-value { font-size: 20px; font-weight: 700; margin-top: 2px; }
+  .stat-value.green { color: var(--green); }
+  .stat-value.blue  { color: var(--blue); }
+  .stat-value.orange{ color: var(--orange); }
+
+  /* ── Main layout ── */
+  .main { display: flex; height: calc(100vh - 110px); overflow: hidden; }
+
+  /* ── Symbol table ── */
+  .table-panel { flex: 1; overflow-y: auto; padding: 16px; }
+  .panel-title { font-size: 11px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 1px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .panel-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    padding: 8px 12px; text-align: right; font-size: 10px; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.8px; border-bottom: 1px solid var(--border);
+    cursor: pointer; user-select: none; white-space: nowrap;
+  }
+  thead th:first-child { text-align: left; }
+  thead th:hover { color: var(--text); }
+  thead th.sorted { color: var(--blue); }
+
+  tbody tr {
+    border-bottom: 1px solid var(--border); transition: background 0.15s;
+    cursor: default;
+  }
+  tbody tr:hover { background: rgba(59,130,246,0.05); }
+  tbody tr.flash-up   { animation: flashUp   0.5s ease; }
+  tbody tr.flash-down { animation: flashDown 0.5s ease; }
+
+  @keyframes flashUp   { 0%{background:rgba(34,197,94,0.25)} 100%{background:transparent} }
+  @keyframes flashDown { 0%{background:rgba(239,68,68,0.25)}  100%{background:transparent} }
+
+  td {
+    padding: 9px 12px; text-align: right; vertical-align: middle;
+    font-variant-numeric: tabular-nums;
+  }
+  td:first-child { text-align: left; }
+  .sym-name { font-weight: 700; color: var(--text); }
+  .sym-base { color: var(--muted); font-size: 11px; margin-left: 2px; }
+
+  .val-pos { color: var(--green); }
+  .val-neg { color: var(--red); }
+  .val-neutral { color: var(--muted); }
+
+  .z-chip {
+    display: inline-block; padding: 2px 7px; border-radius: 4px;
+    font-size: 11px; font-weight: 700;
+  }
+  .z-low    { background: rgba(100,116,139,0.2); color: var(--muted); }
+  .z-medium { background: rgba(245,158,11,0.2);  color: var(--yellow); }
+  .z-high   { background: rgba(239,68,68,0.2);   color: var(--red); }
+
+  .fund-chip {
+    display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px;
+  }
+  .fund-ok   { color: var(--muted); }
+  .fund-warn { background: rgba(245,158,11,0.15); color: var(--yellow); }
+  .fund-crit { background: rgba(239,68,68,0.2);   color: var(--red); }
+
+  .age-ok   { color: var(--muted); }
+  .age-stale{ color: var(--orange); }
+
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+  .status-live { background: var(--green); box-shadow: 0 0 4px var(--green); }
+  .status-stale{ background: var(--orange); }
+  .status-dead { background: var(--red); }
+
+  /* ── Signal feed ── */
+  .signal-panel {
+    width: 340px; border-left: 1px solid var(--border);
+    overflow-y: auto; padding: 16px; flex-shrink: 0;
+  }
+  .signal-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; margin-bottom: 10px; border-left: 3px solid var(--border);
+    animation: slideIn 0.3s ease;
+  }
+  @keyframes slideIn { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }
+  .signal-card.tier-S { border-left-color: var(--tier-s); }
+  .signal-card.tier-A { border-left-color: var(--tier-a); }
+  .signal-card.tier-B { border-left-color: var(--tier-b); }
+  .signal-card.tier-C { border-left-color: var(--tier-c); }
+
+  .signal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .signal-sym { font-weight: 700; font-size: 14px; }
+  .tier-badge {
+    padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 1px;
+  }
+  .tier-badge.S { background: var(--tier-s); color: #fff; }
+  .tier-badge.A { background: var(--tier-a); color: #fff; }
+  .tier-badge.B { background: rgba(245,158,11,0.2); color: var(--tier-b); }
+  .tier-badge.C { background: rgba(100,116,139,0.2); color: var(--muted); }
+
+  .signal-score { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+  .score-bar-bg { background: var(--border); border-radius: 4px; height: 4px; margin-bottom: 8px; }
+  .score-bar { height: 4px; border-radius: 4px; transition: width 0.5s; background: var(--blue); }
+
+  .signal-row { display: flex; justify-content: space-between; margin: 3px 0; font-size: 12px; }
+  .signal-row .label { color: var(--muted); }
+  .signal-action {
+    margin-top: 8px; padding: 5px 10px; background: rgba(59,130,246,0.1);
+    border: 1px solid rgba(59,130,246,0.3); border-radius: 6px;
+    font-size: 11px; font-weight: 700; color: var(--blue); text-align: center;
+  }
+  .signal-time { font-size: 10px; color: var(--muted); margin-top: 6px; text-align: right; }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ── Empty state ── */
+  .empty { color: var(--muted); text-align: center; padding: 40px 20px; font-size: 12px; }
+
+  /* ── Epoch timer ── */
+  #epoch-bar {
+    display: flex; align-items: center; gap: 8px; padding: 6px 20px;
+    background: rgba(59,130,246,0.05); border-bottom: 1px solid var(--border);
+    font-size: 11px; color: var(--muted);
+  }
+  #epoch-countdown { color: var(--blue); font-weight: 700; }
+  .epoch-progress-bg { flex: 1; background: var(--border); border-radius: 4px; height: 3px; }
+  .epoch-progress    { height: 3px; border-radius: 4px; background: var(--blue); transition: width 0.5s; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Arb<span>Lite</span> <span style="font-size:11px;color:var(--muted);font-weight:400">v1.0</span></div>
+  <div class="header-right">
+    <span id="clock">--:--:-- UTC</span>
+    <span class="conn-dot" id="conn-dot"></span>
+    <span id="conn-label">Đang kết nối...</span>
+  </div>
+</header>
+
+<div id="epoch-bar">
+  <span>⏱ Epoch tiếp theo:</span>
+  <span id="epoch-countdown">--:--</span>
+  <div class="epoch-progress-bg"><div class="epoch-progress" id="epoch-progress" style="width:0%"></div></div>
+  <span id="epoch-phase">--</span>
+</div>
+
+<div class="stats-bar">
+  <div class="stat-card">
+    <div class="stat-label">Symbols Active</div>
+    <div class="stat-value blue" id="stat-active">0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Signals Hôm nay</div>
+    <div class="stat-value orange" id="stat-signals">0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Max |Basis|</div>
+    <div class="stat-value green" id="stat-maxbasis">0.000%</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Max |Z-Score|</div>
+    <div class="stat-value" id="stat-maxz" style="color:var(--yellow)">0.00σ</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Last Signal</div>
+    <div class="stat-value" id="stat-last" style="font-size:13px;color:var(--muted)">—</div>
+  </div>
+</div>
+
+<div class="main">
+  <!-- Symbol Table -->
+  <div class="table-panel">
+    <div class="panel-title">Bảng giá real-time</div>
+    <table id="price-table">
+      <thead>
+        <tr>
+          <th onclick="sortTable('symbol')">Symbol ▾</th>
+          <th onclick="sortTable('mt5')">MT5 Giá</th>
+          <th onclick="sortTable('hl')">HL Giá</th>
+          <th onclick="sortTable('basis')">Basis %</th>
+          <th onclick="sortTable('zscore')">Z-Score</th>
+          <th onclick="sortTable('funding')">Funding APR</th>
+          <th onclick="sortTable('age')">Cập nhật</th>
+          <th>Trạng thái</th>
+        </tr>
+      </thead>
+      <tbody id="price-body">
+        <!-- Rows được inject bởi JS -->
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Signal Feed -->
+  <div class="signal-panel">
+    <div class="panel-title">Tín hiệu gần đây</div>
+    <div id="signal-feed">
+      <div class="empty">Chờ tín hiệu...</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────────────────────
+const symbols = [
+  "BTCUSD","ETHUSD","XAUUSD","UKOIL","USOIL"
+];
+
+const state     = {};   // symbol → {mt5Mid, hlMid, basisPct, zScore, funding, spreadAgeMs, ts}
+const funding   = {};   // symbol → {apr}
+let signalCount = 0;
+let sortKey     = 'symbol';
+let sortAsc     = true;
+
+// Khởi tạo state
+symbols.forEach(s => state[s] = { symbol: s, mt5Mid:0, hlMid:0, basisPct:0, zScore:0, fundingApr:0, spreadAgeMs:0, ts:0 });
+
+// ── Render table ─────────────────────────────────────────────────────────────
+function renderTable() {
+  const rows = Object.values(state);
+  rows.sort((a, b) => {
+    let va = sortKey === 'symbol' ? a.symbol : getNumericVal(a, sortKey);
+    let vb = sortKey === 'symbol' ? b.symbol : getNumericVal(b, sortKey);
+    if (typeof va === 'string') return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+    return sortAsc ? va - vb : vb - va;
+  });
+
+  const tbody = document.getElementById('price-body');
+  rows.forEach(row => {
+    let tr = document.getElementById('row-' + row.symbol);
+    if (!tr) {
+      tr = document.createElement('tr');
+      tr.id = 'row-' + row.symbol;
+      tbody.appendChild(tr);
+    }
+    const now    = Date.now();
+    const ageMs  = row.ts > 0 ? now - row.ts : Infinity;
+    const ageS   = Math.floor(ageMs / 1000);
+    const isLive  = ageMs < 3000;
+    const isStale = ageMs >= 3000 && ageMs < 10000;
+
+    const dotClass  = row.ts === 0 ? 'status-dead' : isLive ? 'status-live' : isStale ? 'status-stale' : 'status-dead';
+    const ageClass  = isLive ? 'age-ok' : 'age-stale';
+    const ageText   = row.ts === 0 ? '--' : ageS < 60 ? ageS + 's' : Math.floor(ageS/60) + 'm' + (ageS%60) + 's';
+
+    const basisSign = row.basisPct >= 0 ? '+' : '';
+    const basisCls  = Math.abs(row.basisPct) < 0.01 ? 'val-neutral'
+                    : row.basisPct > 0 ? 'val-pos' : 'val-neg';
+
+    const absZ   = Math.abs(row.zScore);
+    const zCls   = absZ < 1.5 ? 'z-low' : absZ < 2.5 ? 'z-medium' : 'z-high';
+    const zSign  = row.zScore >= 0 ? '+' : '';
+
+    const fApr    = row.fundingApr ?? 0;
+    const fCls    = Math.abs(fApr) < 50 ? 'fund-ok' : Math.abs(fApr) < 100 ? 'fund-warn' : 'fund-crit';
+    const fSign   = fApr >= 0 ? '+' : '';
+
+    const base = row.symbol.replace('USDT','');
+
+    tr.innerHTML = `
+      <td><span class="sym-name">${base}</span><span class="sym-base">USDT</span></td>
+      <td>${row.mt5Mid > 0 ? fmt(row.mt5Mid) : '—'}</td>
+      <td>${row.hlMid  > 0 ? fmt(row.hlMid)  : '—'}</td>
+      <td class="${basisCls}">${row.basisPct !== 0 ? basisSign + row.basisPct.toFixed(4) + '%' : '—'}</td>
+      <td><span class="z-chip ${zCls}">${row.zScore !== 0 ? zSign + row.zScore.toFixed(2) + 'σ' : '—'}</span></td>
+      <td><span class="fund-chip ${fCls}">${fApr !== 0 ? fSign + fApr.toFixed(1) + '%' : '—'}</span></td>
+      <td class="${ageClass}">${ageText}</td>
+      <td><span class="status-dot ${dotClass}"></span></td>`;
+  });
+
+  // Re-order DOM
+  rows.forEach(row => {
+    const tr = document.getElementById('row-' + row.symbol);
+    if (tr) tbody.appendChild(tr);
+  });
+
+  // Update stats
+  const active = Object.values(state).filter(s => s.ts > 0 && Date.now() - s.ts < 5000).length;
+  document.getElementById('stat-active').textContent = active;
+
+  const maxBasis = Math.max(...Object.values(state).map(s => Math.abs(s.basisPct)));
+  const maxZ     = Math.max(...Object.values(state).map(s => Math.abs(s.zScore)));
+  document.getElementById('stat-maxbasis').textContent = maxBasis.toFixed(4) + '%';
+  document.getElementById('stat-maxz').textContent     = maxZ.toFixed(2) + 'σ';
+
+  // Color maxZ
+  const mzEl = document.getElementById('stat-maxz');
+  mzEl.style.color = maxZ < 1.5 ? 'var(--muted)' : maxZ < 2.5 ? 'var(--yellow)' : 'var(--red)';
+}
+
+function getNumericVal(row, key) {
+  switch(key) {
+    case 'mt5':     return row.mt5Mid;
+    case 'hl':      return row.hlMid;
+    case 'basis':   return Math.abs(row.basisPct);
+    case 'zscore':  return Math.abs(row.zScore);
+    case 'funding': return Math.abs(row.fundingApr ?? 0);
+    case 'age':     return row.ts;
+    default:        return 0;
+  }
+}
+
+function sortTable(key) {
+  if (sortKey === key) sortAsc = !sortAsc;
+  else { sortKey = key; sortAsc = key === 'symbol'; }
+  document.querySelectorAll('thead th').forEach(th => th.classList.remove('sorted'));
+  renderTable();
+}
+
+function fmt(v) {
+  if (v >= 10000)  return v.toLocaleString('vi-VN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  if (v >= 1)      return v.toFixed(4);
+  if (v >= 0.0001) return v.toFixed(6);
+  return v.toExponential(4);
+}
+
+// ── Signal card ───────────────────────────────────────────────────────────────
+function addSignalCard(sig) {
+  signalCount++;
+  document.getElementById('stat-signals').textContent = signalCount;
+
+  const sym  = sig.symbol ?? sig.Symbol;
+  const tier = sig.tier   ?? sig.Tier;
+  const score= sig.score  ?? sig.Score;
+  const basis= sig.basisPct  ?? sig.BasisPct ?? 0;
+  const z    = sig.zScore    ?? sig.ZScore ?? 0;
+  const fapr = sig.fundingApr?? sig.FundingApr ?? 0;
+  const align= sig.alignBonus?? sig.AlignBonus ?? 1;
+  const action=sig.action    ?? sig.Action ?? '';
+  const ts   = sig.timestamp ?? sig.Timestamp ?? Date.now();
+
+  document.getElementById('stat-last').textContent = sym.replace('USDT','');
+
+  const feed = document.getElementById('signal-feed');
+  const empty = feed.querySelector('.empty');
+  if (empty) empty.remove();
+
+  const card = document.createElement('div');
+  card.className = `signal-card tier-${tier}`;
+  const alignIcon = align > 1.0 ? '✅' : '❌';
+  const basisSign = basis >= 0 ? '+' : '';
+  const fSign     = fapr  >= 0 ? '+' : '';
+  const zSign     = z     >= 0 ? '+' : '';
+  const scoreColor= score >= 75 ? 'var(--red)' : score >= 55 ? 'var(--orange)' : 'var(--yellow)';
+  const dt = new Date(ts).toLocaleTimeString('vi-VN');
+
+  card.innerHTML = `
+    <div class="signal-header">
+      <span class="signal-sym">${sym.replace('USDT','')}<small style="color:var(--muted);font-size:10px">USDT</small></span>
+      <span class="tier-badge ${tier}">${tier}</span>
+    </div>
+    <div class="signal-score" style="color:${scoreColor}">${score.toFixed(1)}<small style="font-size:12px;color:var(--muted)">/100</small></div>
+    <div class="score-bar-bg"><div class="score-bar" style="width:${score}%;background:${scoreColor}"></div></div>
+    <div class="signal-row"><span class="label">Basis</span><span style="color:${basis>0?'var(--green)':'var(--red)'}">${basisSign}${basis.toFixed(4)}%</span></div>
+    <div class="signal-row"><span class="label">Z-Score</span><span>${zSign}${z.toFixed(2)}σ</span></div>
+    <div class="signal-row"><span class="label">Funding APR</span><span>${fSign}${fapr.toFixed(1)}%</span></div>
+    <div class="signal-row"><span class="label">Align</span><span>${alignIcon}</span></div>
+    <div class="signal-action">${action}</div>
+    <div class="signal-time">${dt}</div>`;
+
+  feed.insertBefore(card, feed.firstChild);
+
+  // Giữ tối đa 30 cards
+  while (feed.children.length > 30) feed.removeChild(feed.lastChild);
+}
+
+// ── Clock & Epoch timer ───────────────────────────────────────────────────────
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toUTCString().slice(17, 25) + ' UTC';
+
+  // Tính epoch tiếp theo (0h/8h/16h UTC)
+  const h = now.getUTCHours(), m = now.getUTCMinutes(), s = now.getUTCSeconds();
+  const totalSec = h * 3600 + m * 60 + s;
+  const epochs   = [0, 8*3600, 16*3600, 24*3600];
+  let nextEpoch  = epochs.find(e => e > totalSec) ?? 24*3600;
+  const remain   = nextEpoch - totalSec;
+  const rm = Math.floor(remain / 60), rs = remain % 60;
+  document.getElementById('epoch-countdown').textContent =
+    String(rm).padStart(2,'0') + ':' + String(rs).padStart(2,'0');
+
+  const pct = ((8*3600 - Math.min(remain, 8*3600)) / (8*3600)) * 100;
+  document.getElementById('epoch-progress').style.width = pct + '%';
+
+  const phase = remain < 5*60 ? '🔥 Epoch gần' : remain < 20*60 ? '⚡ Epoch sắp' : '🕐 Chờ';
+  document.getElementById('epoch-phase').textContent = phase;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// Refresh age stamps mỗi 2s
+setInterval(renderTable, 2000);
+
+// ── Load initial state ────────────────────────────────────────────────────────
+async function loadInitialState() {
+  try {
+    const resp = await fetch('/api/state');
+    const data = await resp.json();
+
+    (data.snapshots ?? []).forEach(s => {
+      const sym = s.symbol ?? s.Symbol;
+      if (state[sym]) {
+        state[sym].mt5Mid    = s.mt5Mid    ?? s.Mt5Mid    ?? 0;
+        state[sym].hlMid     = s.hlMid     ?? s.HlMid     ?? 0;
+        state[sym].basisPct  = s.basisPct  ?? s.BasisPct  ?? 0;
+        state[sym].zScore    = s.zScore    ?? s.ZScore    ?? 0;
+        state[sym].spreadAgeMs = s.spreadAgeMs ?? s.SpreadAgeMs ?? 0;
+        state[sym].ts        = s.timestamp ?? s.Timestamp ?? 0;
+      }
+    });
+
+    (data.signals ?? []).reverse().forEach(sig => addSignalCard(sig));
+    renderTable();
+  } catch(e) {
+    console.warn('Không tải được state ban đầu:', e);
+  }
+}
+
+// ── SignalR ───────────────────────────────────────────────────────────────────
+const connection = new signalR.HubConnectionBuilder()
+  .withUrl('/hub')
+  .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+  .configureLogging(signalR.LogLevel.Warning)
+  .build();
+
+connection.onreconnecting(() => {
+  document.getElementById('conn-dot').classList.remove('connected');
+  document.getElementById('conn-label').textContent = 'Đang kết nối lại...';
+});
+connection.onreconnected(() => {
+  document.getElementById('conn-dot').classList.add('connected');
+  document.getElementById('conn-label').textContent = 'Đã kết nối';
+});
+connection.onclose(() => {
+  document.getElementById('conn-dot').classList.remove('connected');
+  document.getElementById('conn-label').textContent = 'Mất kết nối';
+});
+
+connection.on('snapshot', snap => {
+  const sym = snap.symbol ?? snap.Symbol;
+  if (!state[sym]) return;
+
+  const prevBasis = state[sym].basisPct;
+  state[sym].mt5Mid      = snap.mt5Mid    ?? snap.Mt5Mid    ?? 0;
+  state[sym].hlMid       = snap.hlMid     ?? snap.HlMid     ?? 0;
+  state[sym].basisPct    = snap.basisPct  ?? snap.BasisPct  ?? 0;
+  state[sym].zScore      = snap.zScore    ?? snap.ZScore    ?? 0;
+  state[sym].spreadAgeMs = snap.spreadAgeMs ?? snap.SpreadAgeMs ?? 0;
+  state[sym].ts          = snap.timestamp ?? snap.Timestamp ?? Date.now();
+
+  // Flash animation
+  const tr = document.getElementById('row-' + sym);
+  if (tr) {
+    tr.classList.remove('flash-up','flash-down');
+    void tr.offsetWidth; // reflow
+    tr.classList.add(state[sym].basisPct > prevBasis ? 'flash-up' : 'flash-down');
+  }
+});
+
+connection.on('signal', sig => {
+  addSignalCard(sig);
+});
+
+async function start() {
+  try {
+    await connection.start();
+    document.getElementById('conn-dot').classList.add('connected');
+    document.getElementById('conn-label').textContent = 'Đã kết nối';
+    await loadInitialState();
+  } catch(e) {
+    console.error('SignalR lỗi kết nối:', e);
+    document.getElementById('conn-label').textContent = 'Lỗi kết nối';
+    setTimeout(start, 5000);
+  }
+}
+start();
+</script>
+</body>
+</html>

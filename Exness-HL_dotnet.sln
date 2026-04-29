@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.5.2.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ArbLite", "ArbLite\ArbLite.csproj", "{46D84E6F-F980-762B-73BE-7815E144A2EA}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{46D84E6F-F980-762B-73BE-7815E144A2EA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{46D84E6F-F980-762B-73BE-7815E144A2EA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{46D84E6F-F980-762B-73BE-7815E144A2EA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{46D84E6F-F980-762B-73BE-7815E144A2EA}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {5E16D6AD-ECDE-44B6-B8F8-15EC36AFF768}
+	EndGlobalSection
+EndGlobal

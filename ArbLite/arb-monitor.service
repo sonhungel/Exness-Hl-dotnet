@@ -1,0 +1,31 @@
+[Unit]
+Description=ArbLite — Crypto Arbitrage Monitor (.NET 8)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=arb
+Group=arb
+WorkingDirectory=/opt/arb-lite
+ExecStart=/opt/arb-lite/ArbLite
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Giới hạn tài nguyên
+MemoryMax=200M
+CPUQuota=50%
+
+# Bảo mật
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/arb-lite
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=arb-lite
+
+[Install]
+WantedBy=multi-user.target
